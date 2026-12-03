@@ -275,7 +275,7 @@ def fetch_h2h_score(username):
     for h2h_player in H2H_PLAYERS:
         url = (
             f"https://lichess.org/api/games/user/{h2h_player}"
-            f"?vs={username}&perf=classical&moves=false&evals=false&opening=false&max=300"
+            f"?vs={username}&perfType=classical&moves=false&evals=false&opening=false&max=300"
         )
         req = urllib.request.Request(url, headers={"Accept": "application/x-ndjson"})
         try:
