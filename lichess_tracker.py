@@ -330,6 +330,25 @@ def fetch_user_info(username):
     with urlopen_retry(req, timeout=10) as resp:
         return json.loads(resp.read().decode())
 
+def fetch_users_bulk(usernames):
+    """Holt die Nutzerinfos aller Spieler mit einer Anfrage pro 300 Namen. Gibt {name_klein: info} zurueck."""
+    result = {}
+    for i in range(0, len(usernames), 300):
+        chunk = usernames[i:i + 300]
+        req = urllib.request.Request(
+            "https://lichess.org/api/users",
+            data=",".join(chunk).encode(),
+            headers={"Content-Type": "text/plain", "Accept": "application/json"},
+            method="POST",
+        )
+        try:
+            with urlopen_retry(req, timeout=20) as resp:
+                for u in json.loads(resp.read().decode()):
+                    result[u["id"].lower()] = u
+        except Exception as e:
+            print(f"  Sammelabfrage fehlgeschlagen: {e}", file=sys.stderr)
+    return result
+
 def fetch_classic_games(username):
     """Holt die letzten Classical-Partien (gewertet und ungewertet).
     Gibt (Partien von heute, Datum der neuesten Classical-Partie als ISO-String oder None) zurueck."""
@@ -376,9 +395,10 @@ def calculate_daily_diff(games, username):
             total_diff += black.get("ratingDiff", 0) or 0
     return total_diff
 
-def fetch_player_data(username):
+def fetch_player_data(username, user_info=None):
     try:
-        user_info = fetch_user_info(username)
+        if user_info is None:
+            user_info = fetch_user_info(username)
         classical = user_info.get("perfs", {}).get("classical", {})
         rating = classical.get("rating", 0)
         provisional = classical.get("prov", False)
@@ -1235,12 +1255,14 @@ def main():
 
     PLAYERS = load_players()
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Starte Lichess-Abruf fuer {len(PLAYERS)} Spieler ...")
+    bulk_info = fetch_users_bulk(PLAYERS)
+    print(f"  Sammelabfrage: {len(bulk_info)} von {len(PLAYERS)} Spielern erhalten.")
     players_data = []
     consecutive_errors = 0
     aborted = False
     for username in PLAYERS:
         print(f"  -> {username} ...", end=" ", flush=True)
-        data = fetch_player_data(username)
+        data = fetch_player_data(username, bulk_info.get(username.lower()))
         players_data.append(data)
         print(f"Rating: {data['rating']}, Heute: {'+' if data['diff']>=0 else ''}{data['diff']}")
         if data["error"]:
