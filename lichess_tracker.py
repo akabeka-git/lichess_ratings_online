@@ -51,7 +51,7 @@ def load_players():
             "Authorization": f"Bearer {token}"
         })
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with urlopen_retry(req, timeout=15) as resp:
                 for line in resp:
                     line = line.strip()
                     if not line:
@@ -87,6 +87,19 @@ def load_cache():
 def save_cache(cache):
     with open(CACHE_FILE, "w", encoding="utf-8") as f:
         json.dump(cache, f)
+
+_raw_urlopen = urllib.request.urlopen
+
+def urlopen_retry(target, timeout=20, retries=2, wait=65):
+    """urlopen mit Pause und Wiederholung bei HTTP 429 (Lichess verlangt ca. 1 Minute Wartezeit)."""
+    for attempt in range(retries + 1):
+        try:
+            return _raw_urlopen(target, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == retries:
+                raise
+            print(f"  429 von Lichess, warte {wait}s (Versuch {attempt + 1}/{retries})", file=sys.stderr)
+            time.sleep(wait)
 
 def is_online():
     """Prueft, ob Lichess erreichbar ist. Jede HTTP-Antwort (auch 403/429) zaehlt als online."""
@@ -132,7 +145,7 @@ def fetch_color_stats(cache):
         )
         req = urllib.request.Request(url, headers={"Accept": "application/x-ndjson"})
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urlopen_retry(req, timeout=30) as resp:
                 for line in resp:
                     line = line.strip()
                     if not line:
@@ -216,7 +229,7 @@ def fetch_rating_history(username):
     req = urllib.request.Request(url, headers=headers)
     result = []
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urlopen_retry(req, timeout=15) as resp:
             raw = resp.read().decode()
             data = json.loads(raw)
         classical_found = False
@@ -279,7 +292,7 @@ def fetch_h2h_score(username):
         )
         req = urllib.request.Request(url, headers={"Accept": "application/x-ndjson"})
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:
+            with urlopen_retry(req, timeout=20) as resp:
                 for line in resp:
                     line = line.strip()
                     if not line:
@@ -314,7 +327,7 @@ def fetch_h2h_score(username):
 def fetch_user_info(username):
     url = f"https://lichess.org/api/user/{username}"
     req = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=10) as resp:
+    with urlopen_retry(req, timeout=10) as resp:
         return json.loads(resp.read().decode())
 
 def fetch_classic_games(username):
@@ -331,7 +344,7 @@ def fetch_classic_games(username):
     req = urllib.request.Request(url, headers={"Accept": "application/x-ndjson"})
     games_today = []
     latest_date = None
-    with urllib.request.urlopen(req, timeout=20) as resp:
+    with urlopen_retry(req, timeout=20) as resp:
         for line in resp:
             line = line.strip()
             if not line:
