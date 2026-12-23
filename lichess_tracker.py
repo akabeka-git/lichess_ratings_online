@@ -88,6 +88,9 @@ def save_cache(cache):
     with open(CACHE_FILE, "w", encoding="utf-8") as f:
         json.dump(cache, f)
 
+_opener = urllib.request.build_opener()
+_opener.addheaders = [("User-Agent", "lichess-ratings-tracker (https://github.com/akabeka-git/lichess_ratings_online)")]
+urllib.request.install_opener(_opener)
 _raw_urlopen = urllib.request.urlopen
 
 def urlopen_retry(target, timeout=20, retries=2, wait=65):
@@ -281,10 +284,13 @@ def get_rating_histories(player_names, cache):
     cache["_rating_history"] = new_hist
     return histories
 
+_h2h_streak = 0
+
 def fetch_h2h_score(username):
     if username.lower() in [h.lower() for h in H2H_PLAYERS]:
         return None
     total_wins, total_losses, total_draws = 0, 0, 0
+    failed = False
     for h2h_player in H2H_PLAYERS:
         url = (
             f"https://lichess.org/api/games/user/{h2h_player}"
@@ -314,7 +320,10 @@ def fetch_h2h_score(username):
                         else: total_losses += 1
         except Exception as e:
             print(f"  H2H-Fehler bei {username} vs {h2h_player}: {e}", file=sys.stderr)
+            failed = True
         time.sleep(2)
+    if failed:
+        raise RuntimeError("H2H-Abfrage unvollstaendig")
     if total_wins == 0 and total_losses == 0 and total_draws == 0:
         return None
     my_score = total_wins + total_draws * 0.5
@@ -395,7 +404,8 @@ def calculate_daily_diff(games, username):
             total_diff += black.get("ratingDiff", 0) or 0
     return total_diff
 
-def fetch_player_data(username, user_info=None):
+def fetch_player_data(username, user_info=None, h2h_state=None):
+    global _h2h_streak
     try:
         if user_info is None:
             user_info = fetch_user_info(username)
@@ -416,8 +426,27 @@ def fetch_player_data(username, user_info=None):
         diff = 0
         played_today = False
         last_game_date = None
-    h2h = fetch_h2h_score(username)
-    return {"name": username, "rating": rating, "provisional": provisional, "rd": rd, "prog": prog, "diff": diff, "played_today": played_today, "last_game_date": last_game_date, "h2h": h2h, "error": False}
+    cl_games = classical.get("games", 0)
+    h2h_prev = (h2h_state or {}).get(username.lower())
+    h2h = None
+    h2h_ok = False
+    if h2h_prev and h2h_prev.get("games") == cl_games:
+        h2h = tuple(h2h_prev["h2h"]) if h2h_prev.get("h2h") else None
+        h2h_ok = True
+    else:
+        if _h2h_streak >= 3:
+            print(f"  H2H uebersprungen fuer {username} (Lichess drosselt)", file=sys.stderr)
+        else:
+            try:
+                h2h = fetch_h2h_score(username)
+                h2h_ok = True
+                _h2h_streak = 0
+            except Exception as e:
+                _h2h_streak += 1
+                print(f"  H2H unvollstaendig fuer {username}: {e}", file=sys.stderr)
+        if not h2h_ok and h2h_prev and h2h_prev.get("h2h"):
+            h2h = tuple(h2h_prev["h2h"])
+    return {"name": username, "rating": rating, "provisional": provisional, "rd": rd, "prog": prog, "diff": diff, "played_today": played_today, "last_game_date": last_game_date, "h2h": h2h, "cl_games": cl_games, "h2h_ok": h2h_ok, "error": False}
 
 def dim65(hex_color):
     h = hex_color.lstrip("#")
@@ -1256,13 +1285,14 @@ def main():
     PLAYERS = load_players()
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Starte Lichess-Abruf fuer {len(PLAYERS)} Spieler ...")
     bulk_info = fetch_users_bulk(PLAYERS)
+    player_state = load_cache().get("_player_state", {})
     print(f"  Sammelabfrage: {len(bulk_info)} von {len(PLAYERS)} Spielern erhalten.")
     players_data = []
     consecutive_errors = 0
     aborted = False
     for username in PLAYERS:
         print(f"  -> {username} ...", end=" ", flush=True)
-        data = fetch_player_data(username, bulk_info.get(username.lower()))
+        data = fetch_player_data(username, bulk_info.get(username.lower()), player_state)
         players_data.append(data)
         print(f"Rating: {data['rating']}, Heute: {'+' if data['diff']>=0 else ''}{data['diff']}")
         if data["error"]:
@@ -1282,6 +1312,10 @@ def main():
 
     # Cache laden und Werte mergen
     cache = load_cache()
+    for p in players_data:
+        if not p["error"] and p.get("h2h_ok"):
+            player_state[p["name"].lower()] = {"games": p.get("cl_games"), "h2h": list(p["h2h"]) if p["h2h"] else None}
+    cache["_player_state"] = player_state
     import zoneinfo
     today_str = datetime.now(zoneinfo.ZoneInfo("Europe/Berlin")).date().isoformat()
     for p in players_data:
