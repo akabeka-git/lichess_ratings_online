@@ -1236,12 +1236,27 @@ def main():
     PLAYERS = load_players()
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Starte Lichess-Abruf fuer {len(PLAYERS)} Spieler ...")
     players_data = []
+    consecutive_errors = 0
+    aborted = False
     for username in PLAYERS:
         print(f"  -> {username} ...", end=" ", flush=True)
         data = fetch_player_data(username)
         players_data.append(data)
         print(f"Rating: {data['rating']}, Heute: {'+' if data['diff']>=0 else ''}{data['diff']}")
+        if data["error"]:
+            consecutive_errors += 1
+            if consecutive_errors >= 3:
+                aborted = True
+                break
+        else:
+            consecutive_errors = 0
         time.sleep(3)
+
+    error_count = sum(1 for p in players_data if p["error"])
+    if aborted or error_count > len(PLAYERS) // 3:
+        print(f"\n  ABBRUCH: {error_count} von {len(PLAYERS)} Abfragen fehlgeschlagen "
+              "(vermutlich Lichess-Rate-Limit). Seiten und Cache bleiben unveraendert.", file=sys.stderr)
+        sys.exit(1)
 
     # Cache laden und Werte mergen
     cache = load_cache()
