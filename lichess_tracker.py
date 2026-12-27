@@ -93,9 +93,17 @@ _opener.addheaders = [("User-Agent", "lichess-ratings-tracker (https://github.co
 urllib.request.install_opener(_opener)
 _raw_urlopen = urllib.request.urlopen
 
+import itertools
+_TOKEN_NAMES = ("LICHESS_TOKEN_TRIC", "LICHESS_TOKEN_PION", "LICHESS_TOKEN_BOTFATHER", "LICHESS_TOKEN_PANIC")
+_TOKENS = [t for t in (os.environ.get(n, "") for n in _TOKEN_NAMES) if t]
+_token_cycle = itertools.cycle(_TOKENS) if _TOKENS else None
+
 def urlopen_retry(target, timeout=20, retries=2, wait=65):
     """urlopen mit Pause und Wiederholung bei HTTP 429 (Lichess verlangt ca. 1 Minute Wartezeit)."""
+    auto_auth = bool(_token_cycle) and isinstance(target, urllib.request.Request) and not target.has_header("Authorization")
     for attempt in range(retries + 1):
+        if auto_auth:
+            target.add_header("Authorization", "Bearer " + next(_token_cycle))
         try:
             return _raw_urlopen(target, timeout=timeout)
         except urllib.error.HTTPError as e:
@@ -1284,6 +1292,7 @@ def main():
 
     PLAYERS = load_players()
     print(f"[{datetime.now().strftime('%H:%M:%S')}] Starte Lichess-Abruf fuer {len(PLAYERS)} Spieler ...")
+    print(f"  Abfragen mit {len(_TOKENS)} Token(s).")
     bulk_info = fetch_users_bulk(PLAYERS)
     player_state = load_cache().get("_player_state", {})
     print(f"  Sammelabfrage: {len(bulk_info)} von {len(PLAYERS)} Spielern erhalten.")
