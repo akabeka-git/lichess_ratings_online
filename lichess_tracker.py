@@ -989,9 +989,9 @@ def generate_verlauf_html(histories):
   <div style="text-align:center;margin-top:1rem;display:flex;flex-wrap:wrap;justify-content:center;gap:0.5rem;">
     <button class="rangebtn" data-days="0">Alles</button>
     <button class="rangebtn" data-days="365">1 Jahr</button>
-    <button class="rangebtn" data-days="180">6 Monate</button>
+    <button class="rangebtn active" data-days="180">6 Monate</button>
     <button class="rangebtn" data-days="90">3 Monate</button>
-    <button class="rangebtn active" data-days="30">1 Monat</button>
+    <button class="rangebtn" data-days="30">1 Monat</button>
     <button class="rangebtn" data-days="7">1 Woche</button>
   </div>
   <div id="customLegend" style="text-align:center;margin-top:1rem;display:flex;flex-wrap:wrap;justify-content:center;gap:0.6rem;"></div>
@@ -1000,7 +1000,7 @@ def generate_verlauf_html(histories):
 <script>
   const ctx = document.getElementById('ratingChart').getContext('2d');
   const initialFrom = new Date();
-  initialFrom.setDate(initialFrom.getDate() - 30);
+  initialFrom.setDate(initialFrom.getDate() - 180);
   const initialTo = new Date();
   const ratingChart = new Chart(ctx, {{
     type: 'line',
